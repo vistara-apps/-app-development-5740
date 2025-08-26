@@ -1,8 +1,11 @@
-import React, { useState } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import { useAuth } from '../contexts/AuthContext'
-import { X, Mail, Lock } from 'lucide-react'
+import { X, Mail, Lock, AlertCircle, Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
+import { cn, isValidEmail } from '../lib/utils'
 import { Button } from './ui/Button'
+import { FormInput } from './ui/FormInput'
+import { Modal, ModalHeader, ModalBody, ModalFooter } from './ui/Modal'
 
 const AuthModal = ({ isOpen, onClose }) => {
   const { signIn, signUp } = useAuth()
@@ -10,9 +13,54 @@ const AuthModal = ({ isOpen, onClose }) => {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [loading, setLoading] = useState(false)
+  const [errors, setErrors] = useState({})
+  const initialFocusRef = useRef(null)
+
+  // Reset form when opening/closing or switching modes
+  useEffect(() => {
+    if (isOpen) {
+      setErrors({})
+    } else {
+      // Reset form when closed
+      setEmail('')
+      setPassword('')
+      setErrors({})
+    }
+  }, [isOpen, isSignUp])
+
+  // Focus first input when modal opens
+  useEffect(() => {
+    if (isOpen && initialFocusRef.current) {
+      setTimeout(() => {
+        initialFocusRef.current.focus()
+      }, 100)
+    }
+  }, [isOpen])
+
+  const validateForm = () => {
+    const newErrors = {}
+    
+    if (!email) {
+      newErrors.email = 'Email is required'
+    } else if (!isValidEmail(email)) {
+      newErrors.email = 'Please enter a valid email address'
+    }
+    
+    if (!password) {
+      newErrors.password = 'Password is required'
+    } else if (isSignUp && password.length < 8) {
+      newErrors.password = 'Password must be at least 8 characters'
+    }
+    
+    setErrors(newErrors)
+    return Object.keys(newErrors).length === 0
+  }
 
   const handleSubmit = async (e) => {
     e.preventDefault()
+    
+    if (!validateForm()) return
+    
     setLoading(true)
 
     try {
@@ -25,86 +73,112 @@ const AuthModal = ({ isOpen, onClose }) => {
       }
       onClose()
     } catch (error) {
-      toast.error(error.message || 'An error occurred')
+      const errorMessage = error.message || 'An error occurred'
+      toast.error(errorMessage)
+      
+      // Set field-specific errors if we can identify them
+      if (errorMessage.toLowerCase().includes('email')) {
+        setErrors(prev => ({ ...prev, email: errorMessage }))
+      } else if (errorMessage.toLowerCase().includes('password')) {
+        setErrors(prev => ({ ...prev, password: errorMessage }))
+      }
     } finally {
       setLoading(false)
     }
   }
 
-  if (!isOpen) return null
+  const toggleMode = () => {
+    setIsSignUp(!isSignUp)
+    setErrors({})
+  }
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-      <div className="bg-surface rounded-lg p-6 w-full max-w-md mx-4">
-        <div className="flex items-center justify-between mb-6">
-          <h2 className="text-xl font-bold text-text">
-            {isSignUp ? 'Create Account' : 'Sign In'}
-          </h2>
-          <button
-            onClick={onClose}
-            className="p-1 hover:bg-muted rounded-md transition-colors"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
+    <Modal 
+      isOpen={isOpen} 
+      onClose={onClose}
+      title={isSignUp ? 'Create Account' : 'Sign In'}
+      size="md"
+    >
+      <ModalBody>
+        <form onSubmit={handleSubmit} className="space-y-5">
+          <FormInput
+            ref={initialFocusRef}
+            type="email"
+            label="Email address"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            icon={<Mail className="w-4 h-4" />}
+            error={errors.email}
+            required
+            fullWidth
+            disabled={loading}
+            placeholder="you@example.com"
+            aria-invalid={errors.email ? "true" : "false"}
+          />
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label className="block text-sm font-medium text-text mb-2">
-              Email
-            </label>
-            <div className="relative">
-              <Mail className="absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-text/50" />
-              <input
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                className="w-full pl-10 pr-3 py-2 border border-border rounded-md focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary"
-                placeholder="Enter your email"
-                required
-              />
-            </div>
-          </div>
+          <FormInput
+            type="password"
+            label="Password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            icon={<Lock className="w-4 h-4" />}
+            error={errors.password}
+            required
+            fullWidth
+            disabled={loading}
+            placeholder={isSignUp ? "Create a secure password" : "Enter your password"}
+            helperText={isSignUp ? "Must be at least 8 characters" : null}
+            aria-invalid={errors.password ? "true" : "false"}
+          />
 
-          <div>
-            <label className="block text-sm font-medium text-text mb-2">
-              Password
-            </label>
-            <div className="relative">
-              <Lock className="absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-text/50" />
-              <input
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="w-full pl-10 pr-3 py-2 border border-border rounded-md focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary"
-                placeholder="Enter your password"
-                required
-              />
+          {Object.keys(errors).length > 0 && (
+            <div className="rounded-md bg-red-50 p-3 animate-fade-in">
+              <div className="flex">
+                <AlertCircle className="h-5 w-5 text-red-400" aria-hidden="true" />
+                <div className="ml-3">
+                  <h3 className="text-sm font-medium text-red-800">
+                    Please fix the following errors:
+                  </h3>
+                  <div className="mt-2 text-sm text-red-700">
+                    <ul className="list-disc space-y-1 pl-5">
+                      {Object.values(errors).map((error, index) => (
+                        <li key={index}>{error}</li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
+              </div>
             </div>
-          </div>
+          )}
 
           <Button
             type="submit"
             disabled={loading}
-            className="w-full"
+            isLoading={loading}
+            loadingText={isSignUp ? "Creating account..." : "Signing in..."}
+            width="full"
+            size="lg"
+            className="mt-6"
           >
-            {loading ? 'Processing...' : isSignUp ? 'Create Account' : 'Sign In'}
+            {isSignUp ? 'Create Account' : 'Sign In'}
           </Button>
         </form>
-
-        <div className="mt-4 text-center">
-          <button
-            onClick={() => setIsSignUp(!isSignUp)}
-            className="text-primary hover:underline text-sm"
-          >
-            {isSignUp 
-              ? 'Already have an account? Sign in' 
-              : "Don't have an account? Sign up"
-            }
-          </button>
-        </div>
-      </div>
-    </div>
+      </ModalBody>
+      
+      <ModalFooter className="flex justify-center bg-transparent border-t border-border">
+        <button
+          onClick={toggleMode}
+          className="text-primary hover:text-primary/80 hover:underline text-sm font-medium py-2 px-4 rounded-md transition-colors focus:outline-none focus:ring-2 focus:ring-primary/20"
+          type="button"
+          disabled={loading}
+        >
+          {isSignUp 
+            ? 'Already have an account? Sign in' 
+            : "Don't have an account? Sign up"
+          }
+        </button>
+      </ModalFooter>
+    </Modal>
   )
 }
 
